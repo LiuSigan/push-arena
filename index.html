@@ -225,7 +225,9 @@
     <button class="btn teal" id="btnVsAi">🤖 人机练习</button>
     <button class="btn secondary" id="btnOnline">🌐 联机对战</button>
     <div class="hint">
-      本地双人：P1 用 WASD 移动 / 空格冲刺，P2 用方向键移动 / Enter 冲刺
+      本地双人：P1 用 WASD 移动 / 空格冲刺，P2 用方向键移动 / Enter 冲刺<br>
+      按住冲刺键蓄力再松开，蓄得越久冲得越猛——但蓄力时人会变慢，小心被偷袭！<br>
+      擂台会越缩越小，场上偶尔会刷新★冲刺电池，捡到能让下一次冲刺直接满蓄力
     </div>
   </div>
 </div>
@@ -329,19 +331,64 @@
     skyTop: '#FBF3E4', skyBottom: '#F3E7D2',
   };
 
-  const ARENA_R = 230;
+  const ARENA_R_START = 230;
+  const ARENA_R_MIN = 132;
+  const SHRINK_GRACE_MS = 6000;   // 回合开始后多久擂台才开始收缩
+  const SHRINK_DURATION_MS = 16000; // 收缩到最小要多久
   const PLAYER_R = 30;
-  const FRICTION = 0.90;
-  const ACCEL = 0.85;
-  const MAX_SPEED = 5.2;
-  const DASH_SPEED = 15;
-  const DASH_DURATION = 160; // ms
-  const DASH_COOLDOWN = 1000; // ms
+  const FRICTION = 0.87;
+  const ACCEL = 1.1;
+  const MAX_SPEED = 5.6;
+  const DASH_SPEED_MIN = 13;
+  const DASH_SPEED_MAX = 24;
+  const DASH_CHARGE_MAX_MS = 480; // 按住蓄力到满需要多久
+  const DASH_DURATION_BASE = 150; // ms
+  const DASH_COOLDOWN = 850; // ms
   const KNOCKOUT_MARGIN = 46;
   const ROUNDS_TO_WIN = 3;
   const FIXED_DT = 1000 / 60;
+  const HIT_STOP_MS = 70;
+
+  let arenaR = ARENA_R_START;
+  let roundElapsed = 0;
+  let shrinkWarned = false;
+  let shakeMag = 0;
+  let hitStopTimer = 0;
 
   function arenaCenter() { return { x: W / 2, y: H / 2 + 20 }; }
+
+  // ================= 简易音效（WebAudio 振荡器，无需素材） =================
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audioCtx = null; }
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+  function beep(freq, dur, type, gainVal) {
+    const ctxA = ensureAudio();
+    if (!ctxA) return;
+    try {
+      const osc = ctxA.createOscillator();
+      const gain = ctxA.createGain();
+      osc.type = type || 'sine';
+      osc.frequency.value = freq;
+      const now = ctxA.currentTime;
+      gain.gain.setValueAtTime(gainVal || 0.15, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(gain); gain.connect(ctxA.destination);
+      osc.start(now); osc.stop(now + dur);
+    } catch (e) { /* ignore */ }
+  }
+  function sfxDash(power) { beep(300 + power * 260, 0.13, 'sawtooth', 0.1); }
+  function sfxHit(power) { beep(160 - power * 40, 0.12, 'square', 0.15 + power * 0.1); }
+  function sfxCountdown() { beep(520, 0.07, 'sine', 0.08); }
+  function sfxGo() { beep(820, 0.16, 'sine', 0.12); }
+  function sfxKO() { beep(180, 0.32, 'sawtooth', 0.18); }
+  function sfxWin() { beep(660, 0.28, 'sine', 0.15); setTimeout(() => beep(880, 0.32, 'sine', 0.15), 140); }
+  function sfxPickup() { beep(880, 0.1, 'sine', 0.13); setTimeout(() => beep(1180, 0.12, 'sine', 0.13), 80); }
+  function sfxShrinkWarn() { beep(440, 0.2, 'triangle', 0.1); }
 
   // ================= 玩家对象 =================
   function makePlayer(id, color, colorDark, name) {
@@ -349,7 +396,10 @@
       id, color, colorDark, name,
       x: 0, y: 0, vx: 0, vy: 0,
       facing: 0,
-      dashTimer: 0, dashCooldownLeft: 0, isDashing: false,
+      dashTimer: 0, dashCooldownLeft: 0, isDashing: false, dashPower: 0.3,
+      dashCharging: false, chargeTime: 0,
+      dashPowerBonus: false, speedBuffTimer: 0,
+      aiCharging: false, aiChargeElapsed: 0,
       alive: true, fallAnim: 0,
       squash: 1, hitFlash: 0,
       keys: { up: false, down: false, left: false, right: false, dash: false },
@@ -362,6 +412,18 @@
   let players = [P1, P2];
   playersReady = true;
 
+  // 场上的"冲刺电池"拾取物：吃到后下一次冲刺自动满蓄力 + 短暂加速
+  const pickup = { active: false, x: 0, y: 0, spawnTimer: 2600 };
+
+  function spawnPickup() {
+    const c = arenaCenter();
+    const ang = Math.random() * Math.PI * 2;
+    const r = Math.random() * (arenaR * 0.55);
+    pickup.x = c.x + Math.cos(ang) * r;
+    pickup.y = c.y + Math.sin(ang) * r * 0.42;
+    pickup.active = true;
+  }
+
   function resetPositions() {
     const c = arenaCenter();
     P1.x = c.x - 120; P1.y = c.y;
@@ -369,7 +431,17 @@
     for (const p of players) {
       p.vx = 0; p.vy = 0; p.alive = true; p.fallAnim = 0;
       p.dashTimer = 0; p.isDashing = false; p.squash = 1; p.hitFlash = 0;
+      p.dashCharging = false; p.chargeTime = 0; p.dashCooldownLeft = 0;
+      p.dashPowerBonus = false; p.speedBuffTimer = 0;
+      p.aiCharging = false; p.aiChargeElapsed = 0;
     }
+    arenaR = ARENA_R_START;
+    roundElapsed = 0;
+    shrinkWarned = false;
+    shakeMag = 0;
+    hitStopTimer = 0;
+    pickup.active = false;
+    pickup.spawnTimer = 3200;
   }
 
   // ================= 游戏状态机 =================
@@ -457,14 +529,29 @@
     }
   }
 
+  let prevDashing = { p1: false, p2: false };
+  let prevAlive = { p1: true, p2: true };
+  function checkEdgeSfx() {
+    for (const p of players) {
+      if (p.isDashing && !prevDashing[p.id]) sfxDash(p.dashPower || 0.3);
+      prevDashing[p.id] = p.isDashing;
+      if (!p.alive && prevAlive[p.id]) sfxKO();
+      prevAlive[p.id] = p.alive;
+    }
+  }
+
   function applyGuestState(msg) {
     P1.x = msg.p1.x; P1.y = msg.p1.y; P1.alive = msg.p1.alive; P1.isDashing = msg.p1.dashing;
     P2.x = msg.p2.x; P2.y = msg.p2.y; P2.alive = msg.p2.alive; P2.isDashing = msg.p2.dashing;
     scores.p1 = msg.scores[0]; scores.p2 = msg.scores[1];
+    if (typeof msg.arenaR === 'number') arenaR = msg.arenaR;
+    if (typeof msg.shake === 'number') shakeMag = Math.max(shakeMag, msg.shake);
+    if (msg.pickup) { pickup.active = msg.pickup.active; pickup.x = msg.pickup.x; pickup.y = msg.pickup.y; }
+    checkEdgeSfx();
     if (msg.phase && msg.phase !== phase) {
       phase = msg.phase;
       if (phase === PHASE.COUNTDOWN) countdownValue = msg.countdown;
-      if (phase === PHASE.MATCH_END) matchWinner = msg.winner;
+      if (phase === PHASE.MATCH_END) { matchWinner = msg.winner; sfxWin(); }
       onPhaseUiChange();
     } else if (phase === PHASE.COUNTDOWN) {
       countdownValue = msg.countdown;
@@ -542,41 +629,69 @@
   }
 
   // ================= 物理更新 =================
+  // 冲刺改成"蓄力-释放"：按住蓄力键越久，冲刺越快、推得越狠，
+  // 但蓄力时移动会被拖慢，给对手一个反打的破绽——这就是这套系统的风险/回报设计。
   function updatePlayerMotion(p, dt) {
     if (!p.alive) return;
-    const wantDash = p.keys.dash && !p.dashPrevPressed && p.dashCooldownLeft <= 0 && !p.isDashing;
-    p.dashPrevPressed = p.keys.dash;
 
     let ix = (p.keys.right ? 1 : 0) - (p.keys.left ? 1 : 0);
     let iy = (p.keys.down ? 1 : 0) - (p.keys.up ? 1 : 0);
     const len = Math.hypot(ix, iy);
     if (len > 0) { ix /= len; iy /= len; p.facing = Math.atan2(iy, ix); }
 
-    if (wantDash) {
-      p.isDashing = true;
-      p.dashTimer = DASH_DURATION;
-      p.dashCooldownLeft = DASH_COOLDOWN;
-      const dashAng = len > 0 ? Math.atan2(iy, ix) : p.facing;
-      p.vx = Math.cos(dashAng) * DASH_SPEED;
-      p.vy = Math.sin(dashAng) * DASH_SPEED;
-      p.squash = 1.35;
-      spawnDashParticles(p);
+    const pressed = p.keys.dash;
+    const justPressed = pressed && !p.dashPrevPressed;
+    const justReleased = !pressed && p.dashPrevPressed;
+    p.dashPrevPressed = pressed;
+
+    if (justPressed && p.dashCooldownLeft <= 0 && !p.isDashing) {
+      p.dashCharging = true;
+      p.chargeTime = 0;
+    }
+    if (p.dashCharging) {
+      p.chargeTime = Math.min(DASH_CHARGE_MAX_MS, p.chargeTime + dt);
+      const ratio = p.chargeTime / DASH_CHARGE_MAX_MS;
+      p.squash = 1 - ratio * 0.22; // 蓄力时微微下蹲，给个明确的视觉预兆
+      if (justReleased || p.chargeTime >= DASH_CHARGE_MAX_MS) {
+        const power = p.dashPowerBonus ? 1 : ratio;
+        p.dashPowerBonus = false;
+        p.dashCharging = false;
+        p.isDashing = true;
+        p.dashPower = power;
+        p.dashTimer = DASH_DURATION_BASE + power * 90;
+        p.dashCooldownLeft = DASH_COOLDOWN;
+        const dashSpeed = DASH_SPEED_MIN + (DASH_SPEED_MAX - DASH_SPEED_MIN) * power;
+        const dashAng = len > 0 ? Math.atan2(iy, ix) : p.facing;
+        p.vx = Math.cos(dashAng) * dashSpeed;
+        p.vy = Math.sin(dashAng) * dashSpeed;
+        p.squash = 1.2 + power * 0.35;
+        spawnDashParticles(p);
+        sfxDash(power);
+      }
     }
 
     if (p.isDashing) {
       p.dashTimer -= dt;
       if (p.dashTimer <= 0) p.isDashing = false;
-    } else {
+    } else if (!p.dashCharging) {
+      const maxSpeed = MAX_SPEED * (p.speedBuffTimer > 0 ? 1.25 : 1);
       p.vx += ix * ACCEL;
       p.vy += iy * ACCEL;
       p.vx *= FRICTION;
       p.vy *= FRICTION;
       const speed = Math.hypot(p.vx, p.vy);
-      if (speed > MAX_SPEED) { p.vx = p.vx / speed * MAX_SPEED; p.vy = p.vy / speed * MAX_SPEED; }
+      if (speed > maxSpeed) { p.vx = p.vx / speed * maxSpeed; p.vy = p.vy / speed * maxSpeed; }
+    } else {
+      // 蓄力中：移动大幅减速（代价），但仍可以小幅走位躲闪
+      p.vx += ix * ACCEL * 0.25;
+      p.vy += iy * ACCEL * 0.25;
+      p.vx *= 0.8;
+      p.vy *= 0.8;
     }
 
     if (p.dashCooldownLeft > 0) p.dashCooldownLeft -= dt;
-    p.squash += (1 - p.squash) * 0.18;
+    if (p.speedBuffTimer > 0) p.speedBuffTimer -= dt;
+    if (!p.dashCharging) p.squash += (1 - p.squash) * 0.18;
     if (p.hitFlash > 0) p.hitFlash -= dt;
 
     p.x += p.vx * (dt / FIXED_DT);
@@ -596,22 +711,29 @@
       a.x -= nx * overlap; a.y -= ny * overlap;
       b.x += nx * overlap; b.y += ny * overlap;
 
-      const aPower = a.isDashing ? 2.6 : 1;
-      const bPower = b.isDashing ? 2.6 : 1;
+      // 冲刺中的一方推力大幅增强：蓄满力的冲刺几乎是普通碰撞的 3 倍推力，
+      // 这样"賭一把蓄满力"才有意义，轻推轻碰也要有明显位移，不能撞了跟没撞一样
+      const aPower = a.isDashing ? 1.7 + a.dashPower * 1.7 : 1;
+      const bPower = b.isDashing ? 1.7 + b.dashPower * 1.7 : 1;
       const relSpeed = Math.hypot(a.vx - b.vx, a.vy - b.vy);
-      const impulse = Math.max(1.1, relSpeed * 0.6);
+      const impulse = Math.max(3.2, relSpeed * 0.85);
 
       b.vx += nx * impulse * aPower;
       b.vy += ny * impulse * aPower;
       a.vx -= nx * impulse * bPower;
       a.vy -= ny * impulse * bPower;
 
-      // 只在“刚开始接触”那一帧触发挤压/白闪/粒子，持续贴在一起时不再重复触发，
+      // 只在"刚开始接触"那一帧触发挤压/白闪/粒子/音效/顿帧，持续贴在一起时不再重复触发，
       // 否则两人卡在一起会一直是压扁的白色状态
       if (!playersWereColliding) {
-        a.squash = 1.3; b.squash = 1.3;
-        a.hitFlash = 140; b.hitFlash = 140;
-        spawnHitParticles((a.x + b.x) / 2, (a.y + b.y) / 2);
+        const hitStrength = Math.max(aPower, bPower);
+        const squashAmt = 1.2 + Math.min(0.7, impulse * hitStrength * 0.018);
+        a.squash = squashAmt; b.squash = squashAmt;
+        a.hitFlash = 120 + hitStrength * 40; b.hitFlash = 120 + hitStrength * 40;
+        spawnHitParticles((a.x + b.x) / 2, (a.y + b.y) / 2, hitStrength);
+        sfxHit(Math.min(1, (hitStrength - 1) / 3.4));
+        shakeMag = Math.min(22, shakeMag + hitStrength * 3.2);
+        if (hitStrength > 1.8) hitStopTimer = Math.max(hitStopTimer, HIT_STOP_MS);
       }
       playersWereColliding = true;
     } else {
@@ -624,9 +746,38 @@
     for (const p of players) {
       if (!p.alive) continue;
       const dist = Math.hypot(p.x - c.x, p.y - c.y);
-      if (dist > ARENA_R + KNOCKOUT_MARGIN) {
+      if (dist > arenaR + KNOCKOUT_MARGIN) {
         p.alive = false;
         p.fallAnim = 1;
+        sfxKO();
+      }
+    }
+  }
+
+  function updateArenaShrink(dt) {
+    roundElapsed += dt;
+    if (roundElapsed <= SHRINK_GRACE_MS) return;
+    if (!shrinkWarned) { shrinkWarned = true; showToast('擂台开始收缩！'); sfxShrinkWarn(); }
+    const t = Math.min(1, (roundElapsed - SHRINK_GRACE_MS) / SHRINK_DURATION_MS);
+    arenaR = ARENA_R_START - (ARENA_R_START - ARENA_R_MIN) * t;
+  }
+
+  function updatePickup(dt) {
+    if (!pickup.active) {
+      pickup.spawnTimer -= dt;
+      if (pickup.spawnTimer <= 0) spawnPickup();
+      return;
+    }
+    for (const p of players) {
+      if (!p.alive) continue;
+      const d = Math.hypot(p.x - pickup.x, p.y - pickup.y);
+      if (d < PLAYER_R + 16) {
+        pickup.active = false;
+        pickup.spawnTimer = 7000;
+        p.dashPowerBonus = true;
+        p.speedBuffTimer = 4000;
+        spawnHitParticles(p.x, p.y, 1.4);
+        sfxPickup();
       }
     }
   }
@@ -641,10 +792,11 @@
       });
     }
   }
-  function spawnHitParticles(x, y) {
-    for (let i = 0; i < 10; i++) {
+  function spawnHitParticles(x, y, strength) {
+    const count = Math.round(8 + (strength || 1) * 4);
+    for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = 2 + Math.random() * 3;
+      const spd = (2 + Math.random() * 3) * (strength || 1);
       particles.push({
         x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
         life: 340, maxLife: 340, color: COLORS.gold, r: 3 + Math.random() * 3,
@@ -747,7 +899,7 @@
     const distToTarget = Math.hypot(ai.x - target.x, ai.y - target.y);
 
     let dx, dy;
-    if (distToCenter > ARENA_R - 60 && distToTarget > 90) {
+    if (distToCenter > arenaR - 60 && distToTarget > 90) {
       dx = c.x - ai.x; dy = c.y - ai.y;
     } else {
       dx = target.x - ai.x; dy = target.y - ai.y;
@@ -757,7 +909,22 @@
     ai.keys.right = dx / len > 0.25;
     ai.keys.up = dy / len < -0.25;
     ai.keys.down = dy / len > 0.25;
-    ai.keys.dash = distToTarget < 110 && ai.dashCooldownLeft <= 0 && Math.random() < 0.06;
+
+    // AI 用"按住蓄力再放开"来冲刺：靠近目标时开始蓄力，蓄一小段时间后释放
+    if (ai.aiCharging) {
+      ai.aiChargeElapsed += dt;
+      ai.keys.dash = true;
+      if (ai.aiChargeElapsed > 200 + Math.random() * 180 || distToTarget > 220) {
+        ai.keys.dash = false;
+        ai.aiCharging = false;
+      }
+    } else {
+      ai.keys.dash = false;
+      if (distToTarget < 130 && ai.dashCooldownLeft <= 0 && Math.random() < 0.05) {
+        ai.aiCharging = true;
+        ai.aiChargeElapsed = 0;
+      }
+    }
   }
 
   // ================= 主循环 =================
@@ -779,6 +946,8 @@
     readLocalKeys();
     if (mode !== MODE.ONLINE) applyTouchToP1();
 
+    if (shakeMag > 0) shakeMag = Math.max(0, shakeMag - dt * 0.09);
+
     if (mode === MODE.AI) updateAI(dt);
 
     if (mode === MODE.ONLINE && onlineRole === 'guest') {
@@ -792,6 +961,14 @@
       P2.keys = { ...remoteInput };
     }
 
+    if (hitStopTimer > 0) {
+      // 顿帧：物理暂停一瞬间，让重击有"打中了"的分量感，但粒子/顿帧计时本身继续走
+      hitStopTimer -= dt;
+      updateParticles(dt);
+      broadcastHostState(false);
+      return;
+    }
+
     if (phase === PHASE.COUNTDOWN) {
       countdownTimer += dt;
       if (countdownTimer > 700) {
@@ -800,8 +977,10 @@
         if (countdownValue < 0) {
           phase = PHASE.PLAYING;
           onPhaseUiChange();
+          sfxGo();
         } else {
           updateBanner();
+          sfxCountdown();
         }
       }
       broadcastHostState(true);
@@ -813,6 +992,8 @@
       updatePlayerMotion(P2, dt);
       resolveCollision();
       checkKnockout();
+      updateArenaShrink(dt);
+      updatePickup(dt);
       updateParticles(dt);
 
       if (!P1.alive || !P2.alive) {
@@ -845,6 +1026,7 @@
   function onRoundEndThenMatch(loserId, winnerId) {
     scores[winnerId] += 1;
     onMatchEnd(winnerId);
+    sfxWin();
   }
 
   function broadcastHostState(critical) {
@@ -856,6 +1038,9 @@
       countdown: countdownValue,
       winner: matchWinner,
       scores: [scores.p1, scores.p2],
+      arenaR,
+      shake: shakeMag,
+      pickup: { active: pickup.active, x: pickup.x, y: pickup.y },
       p1: { x: P1.x, y: P1.y, alive: P1.alive, dashing: P1.isDashing },
       p2: { x: P2.x, y: P2.y, alive: P2.alive, dashing: P2.isDashing },
     });
@@ -865,9 +1050,48 @@
   function render() {
     ctx.clearRect(0, 0, W, H);
     drawBackground();
+    ctx.save();
+    if (shakeMag > 0.4) {
+      ctx.translate((Math.random() - 0.5) * shakeMag, (Math.random() - 0.5) * shakeMag);
+    }
     drawArena();
+    drawPickup();
     drawParticles();
     for (const p of players) drawPlayer(p);
+    ctx.restore();
+  }
+
+  function drawPickup() {
+    if (!pickup.active) return;
+    const t = performance.now() / 1000;
+    const bob = Math.sin(t * 3) * 5;
+    ctx.save();
+    ctx.translate(pickup.x, pickup.y + bob);
+    ctx.beginPath();
+    ctx.arc(0, 6, 16, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(232,176,75,0.25)';
+    ctx.fill();
+    drawStar(0, 0, 5, 13, 6);
+    ctx.fillStyle = COLORS.gold;
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#C48F2E';
+    ctx.stroke();
+    ctx.restore();
+  }
+  function drawStar(cx, cy, spikes, outerR, innerR) {
+    let rot = Math.PI / 2 * 3;
+    const step = Math.PI / spikes;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - outerR);
+    for (let i = 0; i < spikes; i++) {
+      ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
+      rot += step;
+      ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
+      rot += step;
+    }
+    ctx.lineTo(cx, cy - outerR);
+    ctx.closePath();
   }
 
   function drawBackground() {
@@ -898,36 +1122,37 @@
     // 阴影
     ctx.save();
     ctx.beginPath();
-    ctx.ellipse(c.x, c.y + 34, ARENA_R * 0.98, ARENA_R * 0.4, 0, 0, Math.PI * 2);
+    ctx.ellipse(c.x, c.y + 34, arenaR * 0.98, arenaR * 0.4, 0, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(61,57,41,0.14)';
     ctx.fill();
     ctx.restore();
 
     // 侧面（厚度）
     ctx.beginPath();
-    ctx.moveTo(c.x - ARENA_R, c.y);
-    ctx.lineTo(c.x - ARENA_R, c.y + 24);
-    ctx.ellipse(c.x, c.y + 24, ARENA_R, ARENA_R * 0.42, 0, Math.PI, 0, true);
-    ctx.lineTo(c.x + ARENA_R, c.y);
+    ctx.moveTo(c.x - arenaR, c.y);
+    ctx.lineTo(c.x - arenaR, c.y + 24);
+    ctx.ellipse(c.x, c.y + 24, arenaR, arenaR * 0.42, 0, Math.PI, 0, true);
+    ctx.lineTo(c.x + arenaR, c.y);
     ctx.closePath();
     ctx.fillStyle = COLORS.platformSide;
     ctx.fill();
 
-    // 顶面
-    const topGrad = ctx.createRadialGradient(c.x, c.y - 40, 20, c.x, c.y, ARENA_R);
+    // 顶面：擂台收缩到较小时边缘会泛红，提醒玩家危险临近
+    const shrinkRatio = 1 - (arenaR - ARENA_R_MIN) / (ARENA_R_START - ARENA_R_MIN);
+    const topGrad = ctx.createRadialGradient(c.x, c.y - 40, 20, c.x, c.y, arenaR);
     topGrad.addColorStop(0, '#F3DDB0');
     topGrad.addColorStop(1, COLORS.platformTop);
     ctx.beginPath();
-    ctx.ellipse(c.x, c.y, ARENA_R, ARENA_R * 0.42, 0, 0, Math.PI * 2);
+    ctx.ellipse(c.x, c.y, arenaR, arenaR * 0.42, 0, 0, Math.PI * 2);
     ctx.fillStyle = topGrad;
     ctx.fill();
     ctx.lineWidth = 6;
-    ctx.strokeStyle = COLORS.platformEdge;
+    ctx.strokeStyle = shrinkRatio > 0.4 ? '#C0654A' : COLORS.platformEdge;
     ctx.stroke();
 
     // 内圈装饰线
     ctx.beginPath();
-    ctx.ellipse(c.x, c.y, ARENA_R * 0.72, ARENA_R * 0.3, 0, 0, Math.PI * 2);
+    ctx.ellipse(c.x, c.y, arenaR * 0.72, arenaR * 0.3, 0, 0, Math.PI * 2);
     ctx.lineWidth = 3;
     ctx.strokeStyle = 'rgba(197,150,90,0.5)';
     ctx.stroke();
@@ -1098,6 +1323,8 @@
     setOnlineStatus('');
     showOnly(['menuMain']);
   }
+
+  document.body.addEventListener('pointerdown', ensureAudio, { once: true });
 
   el('btnLocal2p').onclick = () => startMatch(MODE.LOCAL);
   el('btnVsAi').onclick = () => startMatch(MODE.AI);
