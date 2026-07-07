@@ -28,7 +28,7 @@ const rooms = new Map();
 // 快速匹配等待队列（最多一人，来第二个就配对）
 let waitingPlayer = null;
 // 游戏状态是实时快照：旧 state 没有补发价值，做合并/节流避免掉线重连时画面变成过期录像
-const STATE_FORWARD_INTERVAL_MS = 1000 / 30;
+const STATE_FORWARD_INTERVAL_MS = 1000 / 45;
 const MAX_STATE_BUFFERED_BYTES = 128 * 1024;
 
 function makeCode() {
