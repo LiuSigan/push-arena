@@ -1,0 +1,1150 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no">
+<title>推推大作战</title>
+<style>
+  :root {
+    --cream: #F7F2E8;
+    --cream-deep: #EFE7D6;
+    --paper: #FFFDF8;
+    --coral: #D97757;
+    --coral-dark: #BF6247;
+    --teal: #5B8C7B;
+    --teal-dark: #457062;
+    --ink: #3D3929;
+    --ink-soft: #6B6455;
+    --gold: #E8B04B;
+    --line: #E3D9C4;
+    --shadow: rgba(61, 57, 41, 0.16);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--cream);
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--ink);
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #gameCanvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+
+  .overlay {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    flex-direction: column;
+    z-index: 10;
+    background: radial-gradient(120% 120% at 50% 20%, #FBF7EE 0%, var(--cream) 60%, var(--cream-deep) 100%);
+  }
+  .hidden { display: none !important; }
+
+  .card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 28px;
+    padding: 36px 40px;
+    box-shadow: 0 18px 40px var(--shadow);
+    max-width: 420px;
+    width: 90%;
+    text-align: center;
+  }
+  .title {
+    font-size: 40px;
+    font-weight: 800;
+    color: var(--coral);
+    margin: 0 0 4px;
+    letter-spacing: 2px;
+  }
+  .subtitle {
+    color: var(--ink-soft);
+    font-size: 14px;
+    margin: 0 0 26px;
+  }
+  .btn {
+    display: block;
+    width: 100%;
+    padding: 14px 18px;
+    margin: 10px 0;
+    border: none;
+    border-radius: 16px;
+    background: var(--coral);
+    color: #fff;
+    font-size: 17px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform .12s ease, box-shadow .12s ease, background .12s ease;
+    box-shadow: 0 6px 0 var(--coral-dark);
+  }
+  .btn:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--coral-dark); }
+  .btn.secondary {
+    background: var(--paper);
+    color: var(--ink);
+    border: 2px solid var(--line);
+    box-shadow: 0 6px 0 var(--line);
+  }
+  .btn.secondary:active { box-shadow: 0 2px 0 var(--line); }
+  .btn.teal { background: var(--teal); box-shadow: 0 6px 0 var(--teal-dark); }
+  .btn.teal:active { box-shadow: 0 2px 0 var(--teal-dark); }
+  .btn:disabled { opacity: .5; cursor: default; }
+
+  .row { display: flex; gap: 10px; }
+  .row .btn { flex: 1; }
+
+  input[type=text] {
+    width: 100%;
+    padding: 13px 16px;
+    border-radius: 14px;
+    border: 2px solid var(--line);
+    font-size: 18px;
+    text-align: center;
+    letter-spacing: 4px;
+    font-weight: 700;
+    color: var(--ink);
+    background: var(--cream);
+    margin-bottom: 12px;
+    text-transform: uppercase;
+  }
+  input[type=text]:focus { outline: none; border-color: var(--coral); }
+
+  .small-link {
+    background: none; border: none; color: var(--ink-soft);
+    font-size: 13px; margin-top: 14px; cursor: pointer; text-decoration: underline;
+  }
+
+  .hint {
+    font-size: 13px;
+    color: var(--ink-soft);
+    margin-top: 16px;
+    line-height: 1.6;
+  }
+  .status-msg {
+    font-size: 14px;
+    color: var(--teal-dark);
+    min-height: 20px;
+    margin-bottom: 8px;
+  }
+  .error-msg { color: var(--coral-dark); }
+
+  .hud {
+    position: fixed; top: 0; left: 0; right: 0;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    padding: 16px 20px;
+    z-index: 5;
+    pointer-events: none;
+  }
+  .hud-side { display: flex; align-items: center; gap: 10px; }
+  .hud-side.right { flex-direction: row-reverse; }
+  .avatar-chip {
+    width: 40px; height: 40px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; color: #fff; font-size: 16px;
+    box-shadow: 0 4px 10px var(--shadow);
+    border: 3px solid var(--paper);
+  }
+  .score-dots { display: flex; gap: 6px; }
+  .dot {
+    width: 14px; height: 14px; border-radius: 50%;
+    background: var(--line);
+    border: 2px solid var(--paper);
+  }
+  .dot.filled.p1 { background: var(--coral); }
+  .dot.filled.p2 { background: var(--teal); }
+  .name-tag {
+    font-weight: 700; font-size: 14px; color: var(--ink-soft);
+    background: var(--paper);
+    padding: 4px 10px; border-radius: 10px;
+    box-shadow: 0 3px 8px var(--shadow);
+  }
+
+  .center-banner {
+    position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%);
+    z-index: 8; text-align: center; pointer-events: none;
+  }
+  .banner-text {
+    font-size: 64px; font-weight: 900; color: var(--coral);
+    text-shadow: 0 4px 0 rgba(255,255,255,.6), 0 8px 18px var(--shadow);
+    animation: pop .35s ease;
+  }
+  .banner-sub {
+    font-size: 22px; font-weight: 800; color: var(--ink);
+    margin-top: 6px;
+  }
+  @keyframes pop {
+    0% { transform: scale(0.4); opacity: 0; }
+    60% { transform: scale(1.12); opacity: 1; }
+    100% { transform: scale(1); }
+  }
+
+  .toast {
+    position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+    background: var(--ink); color: #fff; padding: 10px 20px; border-radius: 14px;
+    font-size: 14px; z-index: 20; box-shadow: 0 8px 20px var(--shadow);
+  }
+
+  .touch-controls {
+    position: fixed; bottom: 24px; left: 0; right: 0;
+    display: none; justify-content: space-between; padding: 0 20px;
+    z-index: 6; pointer-events: none;
+  }
+  .touch-controls.active { display: flex; }
+  .joystick {
+    width: 110px; height: 110px; border-radius: 50%;
+    background: rgba(217,119,87,0.14); border: 2px solid rgba(217,119,87,0.35);
+    position: relative; pointer-events: auto;
+  }
+  .joystick-knob {
+    width: 46px; height: 46px; border-radius: 50%;
+    background: var(--coral); position: absolute; top: 32px; left: 32px;
+    box-shadow: 0 4px 10px var(--shadow);
+  }
+  .dash-btn {
+    width: 88px; height: 88px; border-radius: 50%;
+    background: var(--gold); color: #fff; font-weight: 800; font-size: 15px;
+    border: none; pointer-events: auto; box-shadow: 0 6px 0 #C48F2E;
+    align-self: flex-end;
+  }
+  .dash-btn:active { box-shadow: 0 2px 0 #C48F2E; transform: translateY(4px); }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<!-- 主菜单 -->
+<div class="overlay" id="menuMain">
+  <div class="card">
+    <div class="title">推推大作战</div>
+    <div class="subtitle">把对手推下擂台，三局两胜！</div>
+    <button class="btn" id="btnLocal2p">🎮 本地双人</button>
+    <button class="btn teal" id="btnVsAi">🤖 人机练习</button>
+    <button class="btn secondary" id="btnOnline">🌐 联机对战</button>
+    <div class="hint">
+      本地双人：P1 用 WASD 移动 / 空格冲刺，P2 用方向键移动 / Enter 冲刺
+    </div>
+  </div>
+</div>
+
+<!-- 联机菜单 -->
+<div class="overlay hidden" id="menuOnline">
+  <div class="card">
+    <div class="title" style="font-size:28px;">联机对战</div>
+    <div class="status-msg" id="onlineStatus">&nbsp;</div>
+    <button class="btn" id="btnQuickMatch">⚡ 快速匹配</button>
+    <div class="row">
+      <button class="btn secondary" id="btnCreateRoom">创建房间</button>
+      <button class="btn secondary" id="btnJoinRoom">加入房间</button>
+    </div>
+    <div id="joinBox" class="hidden" style="margin-top:14px;">
+      <input type="text" id="roomCodeInput" placeholder="房间号" maxlength="5">
+      <button class="btn teal" id="btnConfirmJoin">加入</button>
+    </div>
+    <div id="roomCodeDisplay" class="hidden" style="margin-top:14px;">
+      <div class="hint">把这个房间号发给朋友：</div>
+      <div class="title" id="roomCodeText" style="font-size:36px; letter-spacing:6px;">----</div>
+      <div class="hint">等待对方加入…</div>
+    </div>
+    <button class="small-link" id="btnCancelOnline">取消，返回</button>
+  </div>
+</div>
+
+<!-- 对局内 HUD -->
+<div class="hud hidden" id="hud">
+  <div class="hud-side left">
+    <div class="avatar-chip" style="background:var(--coral);">P1</div>
+    <div>
+      <div class="name-tag" id="p1Name">玩家一</div>
+      <div class="score-dots" id="p1Dots"></div>
+    </div>
+  </div>
+  <div class="hud-side right">
+    <div class="avatar-chip" style="background:var(--teal);">P2</div>
+    <div>
+      <div class="name-tag" id="p2Name">玩家二</div>
+      <div class="score-dots" id="p2Dots"></div>
+    </div>
+  </div>
+</div>
+
+<div class="center-banner hidden" id="banner">
+  <div class="banner-text" id="bannerText">3</div>
+  <div class="banner-sub" id="bannerSub"></div>
+</div>
+
+<div class="touch-controls" id="touchControls">
+  <div class="joystick" id="joystick"><div class="joystick-knob" id="joystickKnob"></div></div>
+  <button class="dash-btn" id="dashBtn">冲刺</button>
+</div>
+
+<div class="toast hidden" id="toast"></div>
+
+<!-- 结算 -->
+<div class="overlay hidden" id="menuResult">
+  <div class="card">
+    <div class="title" id="resultTitle" style="font-size:32px;">🏆 玩家一获胜！</div>
+    <div class="subtitle" id="resultSub">比分 3 : 1</div>
+    <button class="btn" id="btnRematch">再来一局</button>
+    <button class="btn secondary" id="btnBackMenu">返回主菜单</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ================= 基础设置 =================
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+  var playersReady = false;
+
+  function resize() {
+    const oldCx = W / 2, oldCy = H / 2 + 20;
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * DPR; canvas.height = H * DPR;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    // 擂台中心随窗口变化会移动：把玩家位置按同样的偏移量平移，避免中途改变窗口大小导致
+    // 玩家和擂台错位（比如浏览器旋转屏幕或调整窗口）
+    if (playersReady && oldCx) {
+      const newCx = W / 2, newCy = H / 2 + 20;
+      const dx = newCx - oldCx, dy = newCy - oldCy;
+      for (const p of players) { p.x += dx; p.y += dy; }
+    }
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  const COLORS = {
+    coral: '#D97757', coralDark: '#BF6247', coralLight: '#F0A583',
+    teal: '#5B8C7B', tealDark: '#457062', tealLight: '#8FBBA9',
+    gold: '#E8B04B', ink: '#3D3929', cream: '#F7F2E8',
+    platformTop: '#E8C99B', platformSide: '#C9A876', platformEdge: '#B5906A',
+    skyTop: '#FBF3E4', skyBottom: '#F3E7D2',
+  };
+
+  const ARENA_R = 230;
+  const PLAYER_R = 30;
+  const FRICTION = 0.90;
+  const ACCEL = 0.85;
+  const MAX_SPEED = 5.2;
+  const DASH_SPEED = 15;
+  const DASH_DURATION = 160; // ms
+  const DASH_COOLDOWN = 1000; // ms
+  const KNOCKOUT_MARGIN = 46;
+  const ROUNDS_TO_WIN = 3;
+  const FIXED_DT = 1000 / 60;
+
+  function arenaCenter() { return { x: W / 2, y: H / 2 + 20 }; }
+
+  // ================= 玩家对象 =================
+  function makePlayer(id, color, colorDark, name) {
+    return {
+      id, color, colorDark, name,
+      x: 0, y: 0, vx: 0, vy: 0,
+      facing: 0,
+      dashTimer: 0, dashCooldownLeft: 0, isDashing: false,
+      alive: true, fallAnim: 0,
+      squash: 1, hitFlash: 0,
+      keys: { up: false, down: false, left: false, right: false, dash: false },
+      dashPrevPressed: false,
+    };
+  }
+
+  const P1 = makePlayer('p1', COLORS.coral, COLORS.coralDark, '玩家一');
+  const P2 = makePlayer('p2', COLORS.teal, COLORS.tealDark, '玩家二');
+  let players = [P1, P2];
+  playersReady = true;
+
+  function resetPositions() {
+    const c = arenaCenter();
+    P1.x = c.x - 120; P1.y = c.y;
+    P2.x = c.x + 120; P2.y = c.y;
+    for (const p of players) {
+      p.vx = 0; p.vy = 0; p.alive = true; p.fallAnim = 0;
+      p.dashTimer = 0; p.isDashing = false; p.squash = 1; p.hitFlash = 0;
+    }
+  }
+
+  // ================= 游戏状态机 =================
+  const MODE = { LOCAL: 'local', AI: 'ai', ONLINE: 'online' };
+  const PHASE = { MENU: 'menu', COUNTDOWN: 'countdown', PLAYING: 'playing', ROUND_END: 'round_end', MATCH_END: 'match_end' };
+
+  let mode = null;
+  let phase = PHASE.MENU;
+  let scores = { p1: 0, p2: 0 };
+  let countdownValue = 3;
+  let countdownTimer = 0;
+  let roundEndTimer = 0;
+  let matchWinner = null;
+  let running = false;
+  let particles = [];
+
+  // 联机相关
+  let ws = null;
+  let onlineRole = null; // 'host' | 'guest'
+  let onlineConnected = false;
+  let remoteInput = { up: false, down: false, left: false, right: false, dash: false };
+  let guestRenderState = null; // 从 host 收到的最新快照(guest 端用于渲染)
+  let guestPrevState = null;
+  let lastGuestStateAt = 0;
+
+  function wsUrl() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return proto + '//' + location.host;
+  }
+
+  function ensureSocket(onOpen) {
+    if (ws && ws.readyState === WebSocket.OPEN) { onOpen && onOpen(); return; }
+    ws = new WebSocket(wsUrl());
+    ws.onopen = () => { onlineConnected = true; onOpen && onOpen(); };
+    ws.onclose = () => { onlineConnected = false; };
+    ws.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      handleNetMessage(msg);
+    };
+  }
+
+  function netSend(obj) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+  }
+
+  function handleNetMessage(msg) {
+    switch (msg.type) {
+      case 'room':
+        document.getElementById('roomCodeText').textContent = msg.code;
+        document.getElementById('roomCodeDisplay').classList.remove('hidden');
+        setOnlineStatus('等待对方加入…');
+        break;
+      case 'waiting':
+        setOnlineStatus('正在匹配对手…');
+        break;
+      case 'error':
+        setOnlineStatus(msg.reason || '出错了', true);
+        break;
+      case 'start':
+        onlineRole = msg.role;
+        startMatch(MODE.ONLINE);
+        break;
+      case 'input':
+        if (onlineRole === 'host') remoteInput = msg.keys;
+        break;
+      case 'state':
+        if (onlineRole === 'guest') {
+          guestPrevState = guestRenderState;
+          guestRenderState = msg;
+          lastGuestStateAt = performance.now();
+          applyGuestState(msg);
+        }
+        break;
+      case 'restart':
+        if (onlineRole === 'host') beginCountdown();
+        break;
+      case 'resetMatch':
+        if (onlineRole === 'host') { scores.p1 = 0; scores.p2 = 0; beginCountdown(); }
+        break;
+      case 'peer-left':
+        showToast('对方已断开连接');
+        setTimeout(() => backToMainMenu(), 1600);
+        break;
+    }
+  }
+
+  function applyGuestState(msg) {
+    P1.x = msg.p1.x; P1.y = msg.p1.y; P1.alive = msg.p1.alive; P1.isDashing = msg.p1.dashing;
+    P2.x = msg.p2.x; P2.y = msg.p2.y; P2.alive = msg.p2.alive; P2.isDashing = msg.p2.dashing;
+    scores.p1 = msg.scores[0]; scores.p2 = msg.scores[1];
+    if (msg.phase && msg.phase !== phase) {
+      phase = msg.phase;
+      if (phase === PHASE.COUNTDOWN) countdownValue = msg.countdown;
+      if (phase === PHASE.MATCH_END) matchWinner = msg.winner;
+      onPhaseUiChange();
+    } else if (phase === PHASE.COUNTDOWN) {
+      countdownValue = msg.countdown;
+      updateBanner();
+    }
+    updateHud();
+  }
+
+  // ================= 输入 =================
+  const keyState = {};
+  window.addEventListener('keydown', (e) => { keyState[e.code] = true; if (['Space','Enter','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault(); });
+  window.addEventListener('keyup', (e) => { keyState[e.code] = false; });
+
+  function readLocalKeys() {
+    P1.keys.up = !!keyState['KeyW'];
+    P1.keys.down = !!keyState['KeyS'];
+    P1.keys.left = !!keyState['KeyA'];
+    P1.keys.right = !!keyState['KeyD'];
+    P1.keys.dash = !!keyState['Space'];
+
+    if (mode === MODE.LOCAL) {
+      P2.keys.up = !!keyState['ArrowUp'];
+      P2.keys.down = !!keyState['ArrowDown'];
+      P2.keys.left = !!keyState['ArrowLeft'];
+      P2.keys.right = !!keyState['ArrowRight'];
+      P2.keys.dash = !!keyState['Enter'];
+    }
+  }
+
+  // 触屏虚拟摇杆（本地/人机模式，移动端）
+  let touchVec = { x: 0, y: 0 };
+  let touchDash = false;
+  function setupTouchControls() {
+    const stick = document.getElementById('joystick');
+    const knob = document.getElementById('joystickKnob');
+    const dashBtn = document.getElementById('dashBtn');
+    let dragging = false, originX = 0, originY = 0;
+
+    function start(e) {
+      dragging = true;
+      const r = stick.getBoundingClientRect();
+      originX = r.left + r.width / 2; originY = r.top + r.height / 2;
+    }
+    function move(e) {
+      if (!dragging) return;
+      const t = e.touches ? e.touches[0] : e;
+      let dx = t.clientX - originX, dy = t.clientY - originY;
+      const max = 40;
+      const dist = Math.min(Math.hypot(dx, dy), max);
+      const ang = Math.atan2(dy, dx);
+      dx = Math.cos(ang) * dist; dy = Math.sin(ang) * dist;
+      knob.style.left = (32 + dx) + 'px'; knob.style.top = (32 + dy) + 'px';
+      touchVec.x = dx / max; touchVec.y = dy / max;
+    }
+    function end() {
+      dragging = false; touchVec.x = 0; touchVec.y = 0;
+      knob.style.left = '32px'; knob.style.top = '32px';
+    }
+    stick.addEventListener('touchstart', start, { passive: true });
+    stick.addEventListener('touchmove', move, { passive: true });
+    stick.addEventListener('touchend', end);
+    dashBtn.addEventListener('touchstart', (e) => { e.preventDefault(); touchDash = true; }, { passive: false });
+    dashBtn.addEventListener('touchend', () => { touchDash = false; });
+  }
+  setupTouchControls();
+
+  function applyTouchToP1() {
+    if (Math.abs(touchVec.x) > 0.15 || Math.abs(touchVec.y) > 0.15) {
+      P1.keys.left = touchVec.x < -0.15;
+      P1.keys.right = touchVec.x > 0.15;
+      P1.keys.up = touchVec.y < -0.15;
+      P1.keys.down = touchVec.y > 0.15;
+    }
+    if (touchDash) P1.keys.dash = true;
+  }
+
+  // ================= 物理更新 =================
+  function updatePlayerMotion(p, dt) {
+    if (!p.alive) return;
+    const wantDash = p.keys.dash && !p.dashPrevPressed && p.dashCooldownLeft <= 0 && !p.isDashing;
+    p.dashPrevPressed = p.keys.dash;
+
+    let ix = (p.keys.right ? 1 : 0) - (p.keys.left ? 1 : 0);
+    let iy = (p.keys.down ? 1 : 0) - (p.keys.up ? 1 : 0);
+    const len = Math.hypot(ix, iy);
+    if (len > 0) { ix /= len; iy /= len; p.facing = Math.atan2(iy, ix); }
+
+    if (wantDash) {
+      p.isDashing = true;
+      p.dashTimer = DASH_DURATION;
+      p.dashCooldownLeft = DASH_COOLDOWN;
+      const dashAng = len > 0 ? Math.atan2(iy, ix) : p.facing;
+      p.vx = Math.cos(dashAng) * DASH_SPEED;
+      p.vy = Math.sin(dashAng) * DASH_SPEED;
+      p.squash = 1.35;
+      spawnDashParticles(p);
+    }
+
+    if (p.isDashing) {
+      p.dashTimer -= dt;
+      if (p.dashTimer <= 0) p.isDashing = false;
+    } else {
+      p.vx += ix * ACCEL;
+      p.vy += iy * ACCEL;
+      p.vx *= FRICTION;
+      p.vy *= FRICTION;
+      const speed = Math.hypot(p.vx, p.vy);
+      if (speed > MAX_SPEED) { p.vx = p.vx / speed * MAX_SPEED; p.vy = p.vy / speed * MAX_SPEED; }
+    }
+
+    if (p.dashCooldownLeft > 0) p.dashCooldownLeft -= dt;
+    p.squash += (1 - p.squash) * 0.18;
+    if (p.hitFlash > 0) p.hitFlash -= dt;
+
+    p.x += p.vx * (dt / FIXED_DT);
+    p.y += p.vy * (dt / FIXED_DT);
+  }
+
+  let playersWereColliding = false;
+  function resolveCollision() {
+    const a = P1, b = P2;
+    if (!a.alive || !b.alive) { playersWereColliding = false; return; }
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy) || 0.001;
+    const minDist = PLAYER_R * 2;
+    if (dist < minDist) {
+      const nx = dx / dist, ny = dy / dist;
+      const overlap = (minDist - dist) / 2;
+      a.x -= nx * overlap; a.y -= ny * overlap;
+      b.x += nx * overlap; b.y += ny * overlap;
+
+      const aPower = a.isDashing ? 2.6 : 1;
+      const bPower = b.isDashing ? 2.6 : 1;
+      const relSpeed = Math.hypot(a.vx - b.vx, a.vy - b.vy);
+      const impulse = Math.max(1.1, relSpeed * 0.6);
+
+      b.vx += nx * impulse * aPower;
+      b.vy += ny * impulse * aPower;
+      a.vx -= nx * impulse * bPower;
+      a.vy -= ny * impulse * bPower;
+
+      // 只在“刚开始接触”那一帧触发挤压/白闪/粒子，持续贴在一起时不再重复触发，
+      // 否则两人卡在一起会一直是压扁的白色状态
+      if (!playersWereColliding) {
+        a.squash = 1.3; b.squash = 1.3;
+        a.hitFlash = 140; b.hitFlash = 140;
+        spawnHitParticles((a.x + b.x) / 2, (a.y + b.y) / 2);
+      }
+      playersWereColliding = true;
+    } else {
+      playersWereColliding = false;
+    }
+  }
+
+  function checkKnockout() {
+    const c = arenaCenter();
+    for (const p of players) {
+      if (!p.alive) continue;
+      const dist = Math.hypot(p.x - c.x, p.y - c.y);
+      if (dist > ARENA_R + KNOCKOUT_MARGIN) {
+        p.alive = false;
+        p.fallAnim = 1;
+      }
+    }
+  }
+
+  function spawnDashParticles(p) {
+    for (let i = 0; i < 6; i++) {
+      particles.push({
+        x: p.x, y: p.y,
+        vx: -p.vx * 0.2 + (Math.random() - 0.5) * 2,
+        vy: -p.vy * 0.2 + (Math.random() - 0.5) * 2,
+        life: 400, maxLife: 400, color: p.color, r: 5 + Math.random() * 4,
+      });
+    }
+  }
+  function spawnHitParticles(x, y) {
+    for (let i = 0; i < 10; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 2 + Math.random() * 3;
+      particles.push({
+        x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
+        life: 340, maxLife: 340, color: COLORS.gold, r: 3 + Math.random() * 3,
+      });
+    }
+  }
+  function updateParticles(dt) {
+    particles = particles.filter(pt => pt.life > 0);
+    for (const pt of particles) {
+      pt.x += pt.vx; pt.y += pt.vy;
+      pt.vx *= 0.94; pt.vy *= 0.94;
+      pt.life -= dt;
+    }
+  }
+
+  // ================= 回合流程 =================
+  function beginCountdown() {
+    resetPositions();
+    phase = PHASE.COUNTDOWN;
+    countdownValue = 3;
+    countdownTimer = 0;
+    onPhaseUiChange();
+  }
+
+  function onRoundEnd(loserId) {
+    phase = PHASE.ROUND_END;
+    roundEndTimer = 0;
+    const winnerId = loserId === 'p1' ? 'p2' : 'p1';
+    scores[winnerId] += 1;
+    onPhaseUiChange(winnerId);
+  }
+
+  function onMatchEnd(winnerId) {
+    phase = PHASE.MATCH_END;
+    matchWinner = winnerId;
+    onPhaseUiChange();
+  }
+
+  function onPhaseUiChange(roundWinnerId) {
+    updateHud();
+    const banner = document.getElementById('banner');
+    const bannerText = document.getElementById('bannerText');
+    const bannerSub = document.getElementById('bannerSub');
+
+    if (phase === PHASE.COUNTDOWN) {
+      banner.classList.remove('hidden');
+      bannerText.textContent = countdownValue > 0 ? countdownValue : '开始！';
+      bannerSub.textContent = '';
+    } else if (phase === PHASE.ROUND_END) {
+      banner.classList.remove('hidden');
+      const name = roundWinnerId === 'p1' ? P1.name : P2.name;
+      bannerText.textContent = '👏';
+      bannerSub.textContent = name + ' 拿下这一回合！';
+    } else if (phase === PHASE.MATCH_END) {
+      banner.classList.add('hidden');
+      showResult();
+    } else if (phase === PHASE.PLAYING) {
+      banner.classList.add('hidden');
+    }
+  }
+
+  function updateBanner() {
+    if (phase !== PHASE.COUNTDOWN) return;
+    const bannerText = document.getElementById('bannerText');
+    bannerText.textContent = countdownValue > 0 ? countdownValue : '开始！';
+  }
+
+  function updateHud() {
+    document.getElementById('p1Name').textContent = P1.name;
+    document.getElementById('p2Name').textContent = P2.name;
+    renderDots('p1Dots', scores.p1, 'p1');
+    renderDots('p2Dots', scores.p2, 'p2');
+  }
+  function renderDots(elId, count, cls) {
+    const el = document.getElementById(elId);
+    el.innerHTML = '';
+    for (let i = 0; i < ROUNDS_TO_WIN; i++) {
+      const d = document.createElement('div');
+      d.className = 'dot' + (i < count ? ' filled ' + cls : '');
+      el.appendChild(d);
+    }
+  }
+
+  function showResult() {
+    const overlay = document.getElementById('menuResult');
+    const title = document.getElementById('resultTitle');
+    const sub = document.getElementById('resultSub');
+    const name = matchWinner === 'p1' ? P1.name : P2.name;
+    title.textContent = '🏆 ' + name + ' 获胜！';
+    sub.textContent = `比分 ${scores.p1} : ${scores.p2}`;
+    overlay.classList.remove('hidden');
+  }
+
+  // ================= AI =================
+  function updateAI(dt) {
+    const c = arenaCenter();
+    const ai = P2, target = P1;
+    if (!ai.alive) return;
+    const distToCenter = Math.hypot(ai.x - c.x, ai.y - c.y);
+    const distToTarget = Math.hypot(ai.x - target.x, ai.y - target.y);
+
+    let dx, dy;
+    if (distToCenter > ARENA_R - 60 && distToTarget > 90) {
+      dx = c.x - ai.x; dy = c.y - ai.y;
+    } else {
+      dx = target.x - ai.x; dy = target.y - ai.y;
+    }
+    const len = Math.hypot(dx, dy) || 1;
+    ai.keys.left = dx / len < -0.25;
+    ai.keys.right = dx / len > 0.25;
+    ai.keys.up = dy / len < -0.25;
+    ai.keys.down = dy / len > 0.25;
+    ai.keys.dash = distToTarget < 110 && ai.dashCooldownLeft <= 0 && Math.random() < 0.06;
+  }
+
+  // ================= 主循环 =================
+  let lastTs = 0;
+  function loop(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = Math.min(ts - lastTs, 34);
+    lastTs = ts;
+
+    if (running) {
+      step(dt);
+      render();
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  function step(dt) {
+    readLocalKeys();
+    if (mode !== MODE.ONLINE) applyTouchToP1();
+
+    if (mode === MODE.AI) updateAI(dt);
+
+    if (mode === MODE.ONLINE && onlineRole === 'guest') {
+      // guest 只发送输入，不跑物理，画面由 host 广播的 state 驱动
+      netSend({ type: 'input', keys: { ...P1.keys } });
+      updateParticles(dt);
+      return;
+    }
+
+    if (mode === MODE.ONLINE && onlineRole === 'host') {
+      P2.keys = { ...remoteInput };
+    }
+
+    if (phase === PHASE.COUNTDOWN) {
+      countdownTimer += dt;
+      if (countdownTimer > 700) {
+        countdownTimer = 0;
+        countdownValue -= 1;
+        if (countdownValue < 0) {
+          phase = PHASE.PLAYING;
+          onPhaseUiChange();
+        } else {
+          updateBanner();
+        }
+      }
+      broadcastHostState(true);
+      return;
+    }
+
+    if (phase === PHASE.PLAYING) {
+      updatePlayerMotion(P1, dt);
+      updatePlayerMotion(P2, dt);
+      resolveCollision();
+      checkKnockout();
+      updateParticles(dt);
+
+      if (!P1.alive || !P2.alive) {
+        const loser = !P1.alive ? 'p1' : 'p2';
+        const winnerId = loser === 'p1' ? 'p2' : 'p1';
+        if (scores[winnerId] + 1 >= ROUNDS_TO_WIN) {
+          onRoundEndThenMatch(loser, winnerId);
+        } else {
+          onRoundEnd(loser);
+        }
+      }
+      broadcastHostState(false);
+      return;
+    }
+
+    if (phase === PHASE.ROUND_END) {
+      roundEndTimer += dt;
+      updateParticles(dt);
+      if (roundEndTimer > 1400) beginCountdown();
+      broadcastHostState(false);
+      return;
+    }
+
+    if (phase === PHASE.MATCH_END) {
+      updateParticles(dt);
+      broadcastHostState(false);
+    }
+  }
+
+  function onRoundEndThenMatch(loserId, winnerId) {
+    scores[winnerId] += 1;
+    onMatchEnd(winnerId);
+  }
+
+  function broadcastHostState(critical) {
+    if (mode !== MODE.ONLINE || onlineRole !== 'host') return;
+    netSend({
+      type: 'state',
+      critical,
+      phase,
+      countdown: countdownValue,
+      winner: matchWinner,
+      scores: [scores.p1, scores.p2],
+      p1: { x: P1.x, y: P1.y, alive: P1.alive, dashing: P1.isDashing },
+      p2: { x: P2.x, y: P2.y, alive: P2.alive, dashing: P2.isDashing },
+    });
+  }
+
+  // ================= 渲染 =================
+  function render() {
+    ctx.clearRect(0, 0, W, H);
+    drawBackground();
+    drawArena();
+    drawParticles();
+    for (const p of players) drawPlayer(p);
+  }
+
+  function drawBackground() {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, COLORS.skyTop);
+    g.addColorStop(1, COLORS.skyBottom);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // 柔和云朵
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = '#FFFFFF';
+    drawCloud(W * 0.15, H * 0.15, 1);
+    drawCloud(W * 0.8, H * 0.22, 0.8);
+    drawCloud(W * 0.5, H * 0.1, 0.6);
+    ctx.globalAlpha = 1;
+  }
+  function drawCloud(x, y, s) {
+    ctx.beginPath();
+    ctx.ellipse(x, y, 40 * s, 18 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + 30 * s, y + 6 * s, 30 * s, 14 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(x - 30 * s, y + 8 * s, 26 * s, 12 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawArena() {
+    const c = arenaCenter();
+    // 阴影
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y + 34, ARENA_R * 0.98, ARENA_R * 0.4, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(61,57,41,0.14)';
+    ctx.fill();
+    ctx.restore();
+
+    // 侧面（厚度）
+    ctx.beginPath();
+    ctx.moveTo(c.x - ARENA_R, c.y);
+    ctx.lineTo(c.x - ARENA_R, c.y + 24);
+    ctx.ellipse(c.x, c.y + 24, ARENA_R, ARENA_R * 0.42, 0, Math.PI, 0, true);
+    ctx.lineTo(c.x + ARENA_R, c.y);
+    ctx.closePath();
+    ctx.fillStyle = COLORS.platformSide;
+    ctx.fill();
+
+    // 顶面
+    const topGrad = ctx.createRadialGradient(c.x, c.y - 40, 20, c.x, c.y, ARENA_R);
+    topGrad.addColorStop(0, '#F3DDB0');
+    topGrad.addColorStop(1, COLORS.platformTop);
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, ARENA_R, ARENA_R * 0.42, 0, 0, Math.PI * 2);
+    ctx.fillStyle = topGrad;
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = COLORS.platformEdge;
+    ctx.stroke();
+
+    // 内圈装饰线
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, ARENA_R * 0.72, ARENA_R * 0.3, 0, 0, Math.PI * 2);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(197,150,90,0.5)';
+    ctx.stroke();
+  }
+
+  function toIso(p) {
+    // 简单把圆形 x/y 坐标压扁到椭圆擂台上（y 方向按 0.42 压缩视觉）
+    const c = arenaCenter();
+    const dy = (p.y - c.y) * 0.42 + (p.y - c.y) * 0.58 * 0; // 保留物理 y 用于碰撞，渲染时压扁
+    return { x: p.x, y: c.y + (p.y - c.y) * 0.55 };
+  }
+
+  function drawPlayer(p) {
+    const pos = toIso(p);
+    const wobble = p.alive ? 0 : Math.min(p.fallAnim, 1);
+    ctx.save();
+    ctx.globalAlpha = p.alive ? 1 : Math.max(0, 1 - p.fallAnim);
+    const scale = p.alive ? 1 : Math.max(0.2, 1 - p.fallAnim * 0.9);
+    const dropY = p.alive ? 0 : p.fallAnim * 160;
+    ctx.translate(pos.x, pos.y + dropY);
+    ctx.scale(scale * (1 / p.squash), scale * p.squash);
+
+    // 影子
+    ctx.beginPath();
+    ctx.ellipse(0, PLAYER_R * 0.7, PLAYER_R * 0.8, PLAYER_R * 0.28, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(61,57,41,0.16)';
+    ctx.fill();
+
+    // 冲刺拖影
+    if (p.isDashing) {
+      ctx.beginPath();
+      ctx.arc(-p.vx * 1.4, -p.vy * 1.4, PLAYER_R * 0.9, 0, Math.PI * 2);
+      ctx.fillStyle = p.color + '55';
+      ctx.fill();
+    }
+
+    // 身体
+    const bodyGrad = ctx.createRadialGradient(-PLAYER_R * 0.3, -PLAYER_R * 0.4, 4, 0, 0, PLAYER_R * 1.2);
+    bodyGrad.addColorStop(0, lighten(p.color, 18));
+    bodyGrad.addColorStop(1, p.color);
+    ctx.beginPath();
+    ctx.arc(0, 0, PLAYER_R, 0, Math.PI * 2);
+    ctx.fillStyle = p.hitFlash > 0 ? '#FFFFFF' : bodyGrad;
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = p.colorDark;
+    ctx.stroke();
+
+    // 耳朵/头饰
+    ctx.beginPath();
+    ctx.arc(-PLAYER_R * 0.55, -PLAYER_R * 0.85, PLAYER_R * 0.3, 0, Math.PI * 2);
+    ctx.arc(PLAYER_R * 0.55, -PLAYER_R * 0.85, PLAYER_R * 0.3, 0, Math.PI * 2);
+    ctx.fillStyle = p.color;
+    ctx.fill();
+    ctx.stroke();
+
+    // 脸
+    const faceX = Math.cos(p.facing) * PLAYER_R * 0.12;
+    const faceY = Math.sin(p.facing) * PLAYER_R * 0.12;
+    ctx.fillStyle = '#3D3929';
+    ctx.beginPath();
+    ctx.ellipse(-PLAYER_R * 0.28 + faceX, -PLAYER_R * 0.05 + faceY, 4.5, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(PLAYER_R * 0.28 + faceX, -PLAYER_R * 0.05 + faceY, 4.5, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 腮红
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath();
+    ctx.ellipse(-PLAYER_R * 0.55, PLAYER_R * 0.18, 6, 4, 0, 0, Math.PI * 2);
+    ctx.ellipse(PLAYER_R * 0.55, PLAYER_R * 0.18, 6, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 嘴
+    ctx.beginPath();
+    ctx.arc(faceX, PLAYER_R * 0.18 + faceY, 7, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.strokeStyle = '#3D3929';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    ctx.restore();
+
+    // 冲刺冷却环
+    if (p.alive) {
+      const ratio = 1 - Math.max(0, p.dashCooldownLeft) / DASH_COOLDOWN;
+      ctx.save();
+      ctx.translate(pos.x, pos.y - PLAYER_R - 16);
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, -Math.PI / 2, -Math.PI / 2 + ratio * Math.PI * 2);
+      ctx.strokeStyle = ratio >= 1 ? COLORS.gold : 'rgba(61,57,41,0.25)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function lighten(hex, amt) {
+    const n = parseInt(hex.slice(1), 16);
+    let r = (n >> 16) + amt, g = ((n >> 8) & 0xff) + amt, b = (n & 0xff) + amt;
+    r = Math.min(255, r); g = Math.min(255, g); b = Math.min(255, b);
+    return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+  }
+
+  function drawParticles() {
+    for (const pt of particles) {
+      const a = Math.max(0, pt.life / pt.maxLife);
+      ctx.globalAlpha = a;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fillStyle = pt.color;
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ================= UI 流程控制 =================
+  const el = (id) => document.getElementById(id);
+
+  function showOnly(idsToShow) {
+    ['menuMain', 'menuOnline', 'menuResult'].forEach(id => {
+      el(id).classList.toggle('hidden', !idsToShow.includes(id));
+    });
+  }
+
+  function setOnlineStatus(text, isError) {
+    const s = el('onlineStatus');
+    s.textContent = text;
+    s.classList.toggle('error-msg', !!isError);
+  }
+
+  function showToast(text) {
+    const t = el('toast');
+    t.textContent = text;
+    t.classList.remove('hidden');
+    setTimeout(() => t.classList.add('hidden'), 2200);
+  }
+
+  function startMatch(m) {
+    mode = m;
+    scores = { p1: 0, p2: 0 };
+    P1.name = '玩家一';
+    P2.name = mode === MODE.AI ? '电脑' : (mode === MODE.ONLINE ? '对手' : '玩家二');
+    showOnly([]);
+    el('hud').classList.remove('hidden');
+    el('touchControls').classList.toggle('active', mode !== MODE.ONLINE && isTouchDevice());
+    running = true;
+
+    if (mode === MODE.ONLINE) {
+      if (onlineRole === 'host') beginCountdown();
+      // guest 等待 host 广播的 countdown state
+    } else {
+      beginCountdown();
+    }
+  }
+
+  function isTouchDevice() {
+    return 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  }
+
+  function backToMainMenu() {
+    running = false;
+    mode = null; onlineRole = null;
+    if (ws) { ws.close(); ws = null; }
+    el('hud').classList.add('hidden');
+    el('banner').classList.add('hidden');
+    el('touchControls').classList.remove('active');
+    el('joinBox').classList.add('hidden');
+    el('roomCodeDisplay').classList.add('hidden');
+    setOnlineStatus('');
+    showOnly(['menuMain']);
+  }
+
+  el('btnLocal2p').onclick = () => startMatch(MODE.LOCAL);
+  el('btnVsAi').onclick = () => startMatch(MODE.AI);
+  el('btnOnline').onclick = () => { showOnly(['menuOnline']); };
+  el('btnCancelOnline').onclick = () => {
+    netSend({ type: 'cancelmatch' });
+    el('joinBox').classList.add('hidden');
+    el('roomCodeDisplay').classList.add('hidden');
+    setOnlineStatus('');
+    showOnly(['menuMain']);
+  };
+
+  el('btnQuickMatch').onclick = () => {
+    setOnlineStatus('连接中…');
+    ensureSocket(() => { netSend({ type: 'quickmatch' }); });
+  };
+  el('btnCreateRoom').onclick = () => {
+    setOnlineStatus('连接中…');
+    ensureSocket(() => { netSend({ type: 'create' }); });
+  };
+  el('btnJoinRoom').onclick = () => {
+    el('joinBox').classList.remove('hidden');
+  };
+  el('btnConfirmJoin').onclick = () => {
+    const code = el('roomCodeInput').value.trim();
+    if (!code) return;
+    setOnlineStatus('连接中…');
+    ensureSocket(() => { netSend({ type: 'join', code }); });
+  };
+
+  el('btnRematch').onclick = () => {
+    el('menuResult').classList.add('hidden');
+    if (mode === MODE.ONLINE) {
+      if (onlineRole === 'host') { scores = { p1: 0, p2: 0 }; beginCountdown(); }
+      netSend({ type: 'resetMatch' });
+    } else {
+      scores = { p1: 0, p2: 0 };
+      beginCountdown();
+    }
+  };
+  el('btnBackMenu').onclick = () => {
+    el('menuResult').classList.add('hidden');
+    backToMainMenu();
+  };
+
+  showOnly(['menuMain']);
+})();
+</script>
+</body>
+</html>

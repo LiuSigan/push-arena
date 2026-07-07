@@ -1,0 +1,19 @@
+{
+  "name": "push-arena",
+  "version": "1.0.0",
+  "description": "双人推推大作战 - 卡通相扑擂台联机对战",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.2.1",
+    "ws": "^8.21.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
